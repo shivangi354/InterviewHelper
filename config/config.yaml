@@ -1,0 +1,70 @@
+# Interview Helper Configuration File
+
+# Audio Processing Settings
+audio:
+  sample_rate: 16000
+  chunk_size: 1024
+  channels: 1
+  format: "float32"
+  vad_enabled: true
+  silence_threshold: 0.01
+  silence_duration: 2.0
+
+# Speech-to-Text Settings
+transcription:
+  model: "base"  # Options: tiny, base, small, medium, large
+  language: "en"
+  task: "transcribe"
+  streaming_enabled: true
+  chunk_duration: 3.0
+  overlap_duration: 0.5
+  diarization_enabled: true
+
+# Speaker Diarization Settings
+diarization:
+  min_speakers: 1
+  max_speakers: 2
+  huggingface_token: null  # Set via environment variable
+
+# Question Detection Settings
+question_detection:
+  confidence_threshold: 0.7
+  min_length: 10
+  model: "distilbert-base-uncased"
+  classifier_model: "distilbert-base-uncased"
+  spacy_model: "en_core_web_sm"
+  llm_enabled: true
+
+# Language Model Settings
+llm:
+  model: "gpt-3.5-turbo"  # Options: gpt-3.5-turbo, gpt-4
+  max_tokens: 500
+  temperature: 0.7
+  openai_api_key: null  # Set via environment variable
+  retrieval_first: true
+  retrieval_threshold: 0.8
+
+# Knowledge Base Retrieval Settings
+retrieval:
+  similarity_threshold: 0.7
+  max_results: 5
+  collection_name: "interview_qa"
+  embedding_model: "all-MiniLM-L6-v2"
+
+# User Interface Settings
+ui:
+  host: "localhost"
+  port: 5000
+  debug: false
+  tts_rate: 150
+  tts_volume: 0.8
+  voice_activation_enabled: true
+  silence_duration: 2.0
+  auto_speak: true
+  answer_display_duration: 5.0
+
+# Logging Settings
+logging:
+  level: "INFO"  # Options: DEBUG, INFO, WARNING, ERROR
+  format: "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
+  file: "logs/interview_helper.log" 
