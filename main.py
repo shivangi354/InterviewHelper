@@ -75,6 +75,14 @@ def main():
             knowledge_base=knowledge_base
         )
         
+        # Keep the application running
+        try:
+            import time
+            while True:
+                time.sleep(1)
+        except KeyboardInterrupt:
+            logger.info("Application interrupted by user")
+        
     except KeyboardInterrupt:
         logger.info("Application interrupted by user")
     except Exception as e:

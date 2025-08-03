@@ -21,8 +21,10 @@ class Config:
         # Load configuration
         self._load_default_config()
         
-        if config_file:
-            self._load_config_file(config_file)
+        # Load config file (default to config/config.yaml if not specified)
+        if config_file is None:
+            config_file = "config/config.yaml"
+        self._load_config_file(config_file)
             
         # Load environment variables
         self._load_environment_variables()
@@ -78,7 +80,7 @@ class Config:
             # UI settings
             'ui': {
                 'host': 'localhost',
-                'port': 5000,
+                'port': 8080,  # Changed from 5000 to avoid macOS AirPlay conflict
                 'debug': False,
                 'tts_rate': 150,
                 'tts_volume': 0.8

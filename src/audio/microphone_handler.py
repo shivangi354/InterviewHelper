@@ -48,23 +48,35 @@ class MicrophoneHandler:
             self.logger.warning("Already recording")
             return
             
+        self.logger.info("Starting recording...")
+        self.logger.info(f"Audio format: {self.format}")
+        self.logger.info(f"Channels: {self.channels}")
+        self.logger.info(f"Sample rate: {self.sample_rate}")
+        self.logger.info(f"Chunk size: {self.chunk_size}")
+        
         self.is_recording = True
         self.stop_event.clear()
         self.last_speech_time = time.time()
         
         def record_audio():
             try:
-                self.stream = self.audio.open(
-                    format=self.format,
-                    channels=self.channels,
-                    rate=self.sample_rate,
-                    input=True,
-                    frames_per_buffer=self.chunk_size,
-                    stream_callback=None
-                )
-                
+                self.logger.info("Opening audio stream...")
+                try:
+                    self.stream = self.audio.open(
+                        format=self.format,
+                        channels=self.channels,
+                        rate=self.sample_rate,
+                        input=True,
+                        frames_per_buffer=self.chunk_size,
+                        stream_callback=None
+                    )
+                    self.logger.info("Audio stream opened successfully")
+                except Exception as e:
+                    self.logger.error(f"Failed to open audio stream: {e}")
+                    return
                 self.logger.info("Started recording audio with streaming support")
                 
+                self.logger.info("Starting audio reading loop...")
                 while not self.stop_event.is_set():
                     try:
                         data = self.stream.read(self.chunk_size, exception_on_overflow=False)
@@ -83,6 +95,7 @@ class MicrophoneHandler:
                         
                         # Call callbacks
                         if callback:
+                            self.logger.info(f"Calling audio callback with {len(audio_data)} samples")
                             callback(audio_data)
                             
                         if streaming_callback:
@@ -100,6 +113,7 @@ class MicrophoneHandler:
         # Start recording in a separate thread
         self.record_thread = threading.Thread(target=record_audio, daemon=True)
         self.record_thread.start()
+        self.logger.info("Recording thread started")
         
     def get_audio_chunk(self) -> Optional[np.ndarray]:
         """Get a single chunk of audio data"""

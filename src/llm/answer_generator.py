@@ -8,11 +8,13 @@ Supports few-shot prompting and category-specific answers.
 import logging
 import openai
 import json
+import time
 from typing import Optional, Dict, List
 from langchain.prompts import PromptTemplate
 from langchain.chains import LLMChain
 from langchain_community.llms import OpenAI
 from langchain_community.chat_models import ChatOpenAI
+from utils.logger import log_system_output_event
 
 
 class AnswerGenerator:
@@ -186,30 +188,57 @@ Answer:"""
     def generate_answer(self, question: str, context: str = "", question_type: str = "general",
                        knowledge_base=None) -> Optional[str]:
         """Generate an answer for the given question"""
+        start_time = time.time()
+        
         try:
             # Try retrieval-based approach first if enabled
             if self.retrieval_first and knowledge_base:
                 retrieved_answer = knowledge_base.get_answer(question)
                 if retrieved_answer:
-                    self.logger.info("Using retrieved answer")
+                    response_time = time.time() - start_time
+                    
+                    # Log retrieval-based answer
+                    log_system_output_event(
+                        question=question,
+                        answer=retrieved_answer,
+                        source="retrieval",
+                        confidence=0.9
+                    )
+                    
+                    self.logger.info(f"Using retrieved answer - Question: '{question}', "
+                                   f"Response time: {response_time:.2f}s")
                     return retrieved_answer
                     
             # Fall back to LLM-based generation
             if self.llm:
                 generated_answer = self._generate_llm_answer(question, context, question_type)
                 if generated_answer:
-                    self.logger.info("Using LLM-generated answer")
+                    response_time = time.time() - start_time
+                    
+                    # Log LLM-generated answer
+                    log_system_output_event(
+                        question=question,
+                        answer=generated_answer,
+                        source="llm",
+                        confidence=0.8
+                    )
+                    
+                    self.logger.info(f"Using LLM-generated answer - Question: '{question}', "
+                                   f"Response time: {response_time:.2f}s")
                     return generated_answer
                     
-            self.logger.warning("No answer generated")
+            self.logger.warning(f"No answer generated for question: '{question}'")
             return None
             
         except Exception as e:
-            self.logger.error(f"Error generating answer: {e}")
+            response_time = time.time() - start_time
+            self.logger.error(f"Error generating answer for '{question}': {e}")
             return None
             
     def _generate_llm_answer(self, question: str, context: str, question_type: str) -> Optional[str]:
         """Generate answer using LLM"""
+        start_time = time.time()
+        
         try:
             prompt_template = self.prompts.get(question_type, self.prompts['general'])
             examples = self._format_few_shot_examples(question_type)
@@ -223,10 +252,17 @@ Answer:"""
             chain = LLMChain(llm=self.llm, prompt=prompt_template)
             response = chain.run(input_vars)
             
-            return response.strip()
+            generated_answer = response.strip()
+            generation_time = time.time() - start_time
+            
+            self.logger.info(f"LLM answer generated - Question: '{question}', "
+                           f"Type: {question_type}, Generation time: {generation_time:.2f}s")
+            
+            return generated_answer
             
         except Exception as e:
-            self.logger.error(f"Error generating LLM answer: {e}")
+            generation_time = time.time() - start_time
+            self.logger.error(f"Error generating LLM answer for '{question}': {e}")
             return None
             
     def _format_few_shot_examples(self, question_type: str) -> str:
@@ -247,6 +283,8 @@ Answer:"""
         
     def generate_answer_with_retrieval(self, question: str, knowledge_base) -> Optional[str]:
         """Generate answer with explicit retrieval first approach"""
+        start_time = time.time()
+        
         try:
             # Get similar questions from knowledge base
             similar_questions = knowledge_base.search_similar_questions(question)
@@ -255,17 +293,49 @@ Answer:"""
                 # Use the most similar answer
                 best_match = similar_questions[0]
                 if best_match.get('similarity', 0) >= self.retrieval_threshold:
+                    response_time = time.time() - start_time
+                    
+                    # Log hybrid answer
+                    log_system_output_event(
+                        question=question,
+                        answer=best_match.get('answer', ''),
+                        source="hybrid",
+                        confidence=best_match.get('similarity', 0.8)
+                    )
+                    
+                    self.logger.info(f"Using hybrid answer - Question: '{question}', "
+                                   f"Similarity: {best_match.get('similarity', 0):.3f}, "
+                                   f"Response time: {response_time:.2f}s")
                     return best_match.get('answer')
                     
             # Fall back to LLM generation
-            return self._generate_llm_answer(question, "", "general")
+            llm_answer = self._generate_llm_answer(question, "", "general")
+            if llm_answer:
+                response_time = time.time() - start_time
+                
+                # Log LLM fallback answer
+                log_system_output_event(
+                    question=question,
+                    answer=llm_answer,
+                    source="llm_fallback",
+                    confidence=0.7
+                )
+                
+                self.logger.info(f"Using LLM fallback answer - Question: '{question}', "
+                               f"Response time: {response_time:.2f}s")
+                return llm_answer
+            
+            return None
             
         except Exception as e:
-            self.logger.error(f"Error in retrieval-based answer generation: {e}")
+            response_time = time.time() - start_time
+            self.logger.error(f"Error in retrieval-based answer generation for '{question}': {e}")
             return None
             
     def get_answer_confidence(self, question: str, answer: str) -> float:
         """Get confidence score for an answer using LLM"""
+        start_time = time.time()
+        
         try:
             if not self.openai_client:
                 return 0.5  # Default confidence if no API key
@@ -292,10 +362,18 @@ Provide only a number between 0 and 1:"""
             
             try:
                 confidence = float(response.choices[0].message.content.strip())
-                return max(0.0, min(1.0, confidence))  # Clamp between 0 and 1
+                confidence = max(0.0, min(1.0, confidence))  # Clamp between 0 and 1
+                
+                confidence_time = time.time() - start_time
+                self.logger.info(f"Answer confidence calculated - Question: '{question}', "
+                               f"Confidence: {confidence:.3f}, Time: {confidence_time:.2f}s")
+                
+                return confidence
             except ValueError:
+                self.logger.warning(f"Could not parse confidence score for question: '{question}'")
                 return 0.5
                 
         except Exception as e:
-            self.logger.error(f"Error getting answer confidence: {e}")
+            confidence_time = time.time() - start_time
+            self.logger.error(f"Error getting answer confidence for '{question}': {e}")
             return 0.5 

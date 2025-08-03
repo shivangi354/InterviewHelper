@@ -1,20 +1,24 @@
 """
-Question Detection (NLP) Module
+Question Detection Module
 
-Extract sentences by interviewer and identify if they are questions.
-Uses spaCy + Rule-based + LLM classification.
+Detects questions in transcribed text using multiple approaches:
+1. Rule-based pattern matching
+2. spaCy NLP analysis
+3. Machine learning classification
+4. LLM-based classification
 """
 
 import logging
 import re
 import spacy
-from typing import List, Dict, Optional, Tuple
-from transformers import pipeline
 import openai
+from typing import List, Dict, Tuple, Optional
+from transformers import pipeline
+from utils.logger import log_question_detection_event
 
 
 class QuestionDetector:
-    """Detects questions in transcribed text using NLP and ML"""
+    """Detects questions in text using multiple approaches"""
     
     def __init__(self, config):
         self.config = config
@@ -24,50 +28,48 @@ class QuestionDetector:
         self.confidence_threshold = config.get('question_detection.confidence_threshold', 0.7)
         self.min_question_length = config.get('question_detection.min_length', 10)
         
-        # Initialize spaCy
+        # Initialize models
         self.nlp = None
         self._initialize_spacy()
         
-        # Initialize question classification model
         self.classifier = None
         self._initialize_classifier()
         
-        # LLM classification
         self.llm_enabled = config.get('question_detection.llm_enabled', True)
         self.openai_client = None
         self._initialize_llm()
         
-        # Question patterns
-        self.question_patterns = [
-            r'\b(what|who|where|when|why|how|which|whose|whom)\b',
-            r'\b(can|could|would|will|should|do|does|did|is|are|was|were)\s+\w+',
-            r'\?$',
-            r'\b(tell me about|explain|describe|give me|show me)\b',
-            r'\b(what do you think|how do you feel|what is your opinion)\b'
-        ]
-        
-        # Interview-specific patterns
+        # Interview-specific question patterns
         self.interview_question_patterns = [
             r'\b(experience|background|skills|projects|challenges|solutions)\b',
             r'\b(algorithm|data structure|design pattern|framework|technology)\b',
             r'\b(team|leadership|communication|problem solving|learning)\b'
         ]
         
+        # Question patterns for rule-based detection
+        self.question_patterns = [
+            r'\?$',  # Ends with question mark
+            r'\b(what|who|where|when|why|how|which|whose|whom)\b',
+            r'\b(can|could|would|should|will|do|does|did|is|are|was|were)\s+\w+',
+            r'\b(tell me about|explain|describe|give an example of)\b',
+            r'\b(what is|what are|how do|how does|when do|where do)\b'
+        ]
+        
     def _initialize_spacy(self):
-        """Initialize spaCy NLP model"""
+        """Initialize spaCy model"""
         try:
             model_name = self.config.get('question_detection.spacy_model', 'en_core_web_sm')
             self.nlp = spacy.load(model_name)
-            self.logger.info(f"Loaded spaCy model: {model_name}")
+            self.logger.info(f"Initialized spaCy model: {model_name}")
         except OSError:
             # Try to download the model
             try:
                 import subprocess
-                subprocess.run([spacy.util.get_package(model_name)], check=True)
-                self.nlp = spacy.load(model_name)
-                self.logger.info(f"Downloaded and loaded spaCy model: {model_name}")
+                subprocess.run(['python', '-m', 'spacy', 'download', 'en_core_web_sm'], check=True)
+                self.nlp = spacy.load('en_core_web_sm')
+                self.logger.info("Downloaded and initialized spaCy model: en_core_web_sm")
             except Exception as e:
-                self.logger.error(f"Error loading spaCy model: {e}")
+                self.logger.warning(f"Could not load spaCy model: {e}")
                 self.nlp = None
                 
     def _initialize_classifier(self):
@@ -135,14 +137,35 @@ class QuestionDetector:
             is_question, confidence, method = self._is_question_multimodal(sentence)
             
             if is_question and confidence >= self.confidence_threshold:
-                questions.append({
+                question_info = {
                     'text': sentence,
                     'confidence': confidence,
                     'method': method,
                     'position': i,
                     'start_char': text.find(sentence),
                     'end_char': text.find(sentence) + len(sentence)
-                })
+                }
+                
+                questions.append(question_info)
+                
+                # Log question detection event
+                log_question_detection_event(
+                    text=sentence,
+                    is_question=True,
+                    confidence=confidence,
+                    method=method
+                )
+                
+                self.logger.info(f"Question detected - Text: '{sentence}', "
+                               f"Confidence: {confidence:.3f}, Method: {method}")
+            else:
+                # Log non-question detection
+                log_question_detection_event(
+                    text=sentence,
+                    is_question=False,
+                    confidence=confidence,
+                    method=method
+                )
                 
         return questions
         
@@ -183,60 +206,69 @@ class QuestionDetector:
         if text.endswith('?'):
             confidence += 0.4
             
-        # Check for question words
+        # Check for interrogative words
+        interrogative_words = ['what', 'who', 'where', 'when', 'why', 'how', 'which', 'whose', 'whom']
+        if any(word in text for word in interrogative_words):
+            confidence += 0.3
+            
+        # Check for question patterns
         for pattern in self.question_patterns:
-            if re.search(pattern, text):
-                confidence += 0.3
+            if re.search(pattern, text, re.IGNORECASE):
+                confidence += 0.2
                 break
                 
         # Check for interview-specific patterns
         for pattern in self.interview_question_patterns:
-            if re.search(pattern, text):
-                confidence += 0.2
+            if re.search(pattern, text, re.IGNORECASE):
+                confidence += 0.1
                 break
                 
-        # Check for interrogative structure
-        if self._has_interrogative_structure(text):
-            confidence += 0.2
-            
         return min(confidence, 1.0)
         
     def _spacy_question_detection(self, text: str) -> float:
-        """Question detection using spaCy NLP"""
+        """spaCy-based question detection"""
         try:
             doc = self.nlp(text)
+            confidence = 0.0
             
             # Check for question mark
             if text.endswith('?'):
-                return 0.8
+                confidence += 0.3
                 
             # Check for interrogative pronouns
-            interrogative_pronouns = ['what', 'who', 'where', 'when', 'why', 'how', 'which']
+            interrogative_pronouns = ['what', 'who', 'where', 'when', 'why', 'how', 'which', 'whose', 'whom']
             for token in doc:
                 if token.text.lower() in interrogative_pronouns:
-                    return 0.7
+                    confidence += 0.3
+                    break
                     
-            # Check for auxiliary verb inversion (question structure)
-            for i, token in enumerate(doc):
-                if token.dep_ == 'aux' and i == 0:
-                    return 0.6
-                    
-            return 0.0
+            # Check for auxiliary verbs at the beginning
+            aux_verbs = ['do', 'does', 'did', 'can', 'could', 'will', 'would', 'should', 'is', 'are', 'was', 'were']
+            if doc and doc[0].text.lower() in aux_verbs:
+                confidence += 0.2
+                
+            # Check for question structure
+            if self._has_interrogative_structure(text):
+                confidence += 0.2
+                
+            return min(confidence, 1.0)
             
         except Exception as e:
             self.logger.error(f"Error in spaCy question detection: {e}")
             return 0.0
             
     def _ml_question_detection(self, text: str) -> float:
-        """Question detection using ML classifier"""
+        """Machine learning-based question detection"""
         try:
+            # This would require a pre-trained question classification model
+            # For now, we'll use a simple heuristic
             result = self.classifier(text)
             
-            # Assuming the model returns scores for [not_question, question]
-            if len(result) > 0 and len(result[0]) > 1:
-                question_score = result[0][1]['score']  # Assuming index 1 is question
-                return question_score
-                
+            # Extract confidence scores
+            for prediction in result[0]:
+                if 'question' in prediction['label'].lower():
+                    return prediction['score']
+                    
             return 0.0
             
         except Exception as e:
@@ -244,16 +276,14 @@ class QuestionDetector:
             return 0.0
             
     def _llm_question_detection(self, text: str) -> float:
-        """Question detection using LLM"""
+        """LLM-based question detection"""
         try:
-            prompt = f"""
-            Determine if the following text is a question. Respond with only 'yes' or 'no'.
-            
-            Text: "{text}"
-            
-            Is this a question? (yes/no):
-            """
-            
+            prompt = f"""Determine if the following text is a question. Respond with only 'yes' or 'no'.
+
+Text: "{text}"
+
+Is this a question?"""
+
             response = self.openai_client.chat.completions.create(
                 model="gpt-3.5-turbo",
                 messages=[{"role": "user", "content": prompt}],
@@ -275,18 +305,14 @@ class QuestionDetector:
             return 0.0
             
     def _has_interrogative_structure(self, text: str) -> bool:
-        """Check if text has interrogative sentence structure"""
-        aux_verbs = ['is', 'are', 'was', 'were', 'do', 'does', 'did', 'have', 'has', 'had', 
-                    'can', 'could', 'will', 'would', 'should', 'may', 'might']
+        """Check if text has interrogative structure"""
+        # Simple heuristic: check if sentence starts with auxiliary verb
+        aux_verbs = ['do', 'does', 'did', 'can', 'could', 'will', 'would', 'should', 'is', 'are', 'was', 'were']
         words = text.lower().split()
-        
-        if words and words[0] in aux_verbs:
-            return True
-            
-        return False
+        return words and words[0] in aux_verbs
         
     def _split_into_sentences(self, text: str) -> List[str]:
-        """Split text into sentences using spaCy or fallback"""
+        """Split text into sentences"""
         if self.nlp:
             doc = self.nlp(text)
             return [sent.text.strip() for sent in doc.sents if sent.text.strip()]
@@ -295,52 +321,43 @@ class QuestionDetector:
             
     def _simple_sentence_split(self, text: str) -> List[str]:
         """Simple sentence splitting fallback"""
+        # Split by common sentence endings
         sentences = re.split(r'[.!?]+', text)
         return [s.strip() for s in sentences if s.strip()]
         
     def is_interviewer_question(self, question: Dict, speaker_id: str = None) -> bool:
-        """Determine if question is from interviewer"""
-        if speaker_id:
-            return speaker_id == 'interviewer' or speaker_id.startswith('SPEAKER_00')
-        return True  # Default assumption
+        """Check if the question is from the interviewer"""
+        # Check if speaker is explicitly marked as interviewer
+        if speaker_id == 'interviewer' or speaker_id.startswith('SPEAKER_00'):
+            return True
+            
+        # Additional checks could be added here
+        return True  # Default to True for now
         
     def extract_question_intent(self, question: str) -> Dict:
-        """Extract intent and key information from question"""
+        """Extract intent and category from question"""
         intent = {
-            'type': 'general',
-            'topic': None,
+            'category': 'general',
             'keywords': [],
-            'complexity': 'medium',
-            'category': 'general'
+            'complexity': 'medium'
         }
         
-        if not self.nlp:
-            return intent
+        if self.nlp:
+            doc = self.nlp(question.lower())
             
-        doc = self.nlp(question.lower())
-        
-        # Analyze question type
-        if any(word in question.lower() for word in ['what', 'which', 'who']):
-            intent['type'] = 'information'
-        elif any(word in question.lower() for word in ['how', 'why']):
-            intent['type'] = 'explanation'
-        elif any(word in question.lower() for word in ['when', 'where']):
-            intent['type'] = 'location_time'
-        elif '?' in question:
-            intent['type'] = 'yes_no'
+            # Extract keywords
+            keywords = [token.text for token in doc if token.pos_ in ['NOUN', 'VERB', 'ADJ']]
+            intent['keywords'] = keywords[:5]  # Top 5 keywords
             
-        # Extract keywords
-        keywords = []
-        for token in doc:
-            if token.pos_ in ['NOUN', 'VERB', 'ADJ'] and not token.is_stop:
-                keywords.append(token.text)
-        intent['keywords'] = keywords[:5]  # Top 5 keywords
-        
-        # Determine category
-        tech_keywords = ['algorithm', 'data structure', 'programming', 'code', 'system', 'database']
-        if any(keyword in question.lower() for keyword in tech_keywords):
-            intent['category'] = 'technical'
-        elif any(word in question.lower() for word in ['experience', 'background', 'team']):
-            intent['category'] = 'behavioral'
-            
+            # Determine category based on keywords
+            tech_keywords = ['algorithm', 'data structure', 'programming', 'code', 'software', 'system']
+            if any(keyword in question.lower() for keyword in tech_keywords):
+                intent['category'] = 'technical'
+                
+            # Determine complexity based on question length and structure
+            if len(question.split()) > 15:
+                intent['complexity'] = 'high'
+            elif len(question.split()) < 8:
+                intent['complexity'] = 'low'
+                
         return intent 

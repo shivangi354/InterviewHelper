@@ -40,7 +40,7 @@ MIC Input → Transcription → Speaker Diarization
 - **Knowledge Base**: Vector-based retrieval system for relevant answers
 - **Conversation History**: Track and analyze interview sessions
 - **Configurable Settings**: Flexible configuration management
-- **Comprehensive Logging**: Detailed logging for debugging and analysis
+- **Comprehensive Logging**: Session-based logging with detailed tracking of all events
 
 ## 🛠️ Installation
 
@@ -171,6 +171,133 @@ pytest tests/integration/
 - Ensure stable internet connection for LLM calls
 - Close unnecessary applications to free up resources
 - Use appropriate audio settings for your environment
+
+## 📝 Logging System
+
+### Overview
+The Interview Helper includes a comprehensive logging system that tracks all events during interview sessions. Each session creates a unique directory with detailed logs for analysis and debugging.
+
+### Log Structure
+```
+logs/
+├── interview_helper.log          # Main application log
+├── speech_to_text.log           # Global transcription logs
+├── question_detection.log       # Global question detection logs
+├── system_output.log            # Global answer generation logs
+├── audio_processing.log         # Audio processing logs
+└── sessions/
+    └── session_[timestamp]/
+        ├── speech_to_text.log   # Session-specific transcriptions
+        ├── question_detection.log # Session-specific questions
+        ├── system_output.log    # Session-specific answers
+        └── session_events.log   # Session events and metadata
+```
+
+### Log Types
+
+#### Speech-to-Text Logs
+- **Content**: Transcribed text with confidence scores
+- **Data**: Audio chunk ID, transcription, confidence, speaker, timestamp
+- **Use Case**: Track transcription accuracy and speaker identification
+
+#### Question Detection Logs
+- **Content**: Question detection results with confidence scores
+- **Data**: Text, is_question flag, confidence, detection method, timestamp
+- **Use Case**: Analyze question detection accuracy and method performance
+
+#### System Output Logs
+- **Content**: Generated answers with metadata
+- **Data**: Question, answer, source (retrieval/llm/hybrid), confidence, response time
+- **Use Case**: Track answer quality and response times
+
+#### Session Events Logs
+- **Content**: Session lifecycle events
+- **Data**: Event type, event data, timestamp
+- **Use Case**: Monitor session flow and system state changes
+
+### Using the Log Viewer
+
+#### List Available Sessions
+```bash
+python view_logs.py --list-sessions
+```
+
+#### View Session Summary
+```bash
+python view_logs.py --session session_1234567890 --summary
+```
+
+#### View Detailed Logs
+```bash
+# All log types
+python view_logs.py --session session_1234567890 --detailed
+
+# Specific log types
+python view_logs.py --session session_1234567890 --detailed --log-type questions
+python view_logs.py --session session_1234567890 --detailed --log-type stt
+python view_logs.py --session session_1234567890 --detailed --log-type answers
+```
+
+#### Export Logs to CSV
+```bash
+python view_logs.py --session session_1234567890 --export
+```
+
+### Log Analysis Features
+
+#### Session Summary
+- Total transcriptions with average confidence
+- Questions detected vs non-questions
+- Detection method breakdown
+- Answer sources and response times
+- Session duration and event count
+
+#### Detailed Analysis
+- Timestamp-based event tracking
+- Confidence score analysis
+- Method performance comparison
+- Response time optimization
+- Error tracking and debugging
+
+### Example Log Entries
+
+#### Speech-to-Text
+```json
+{
+  "timestamp": 1754033765.147157,
+  "audio_chunk_id": "chunk_1",
+  "transcription": "Hello, welcome to the interview.",
+  "confidence": 0.85,
+  "speaker": "interviewer",
+  "datetime": "2025-08-01T13:06:05.147157"
+}
+```
+
+#### Question Detection
+```json
+{
+  "timestamp": 1754033767.675447,
+  "text": "Can you tell me about your experience with Python?",
+  "is_question": true,
+  "confidence": 0.95,
+  "method": "rule_based",
+  "speaker": null,
+  "datetime": "2025-08-01T13:06:07.675447"
+}
+```
+
+#### System Output
+```json
+{
+  "timestamp": 1754033769.195582,
+  "question": "Can you tell me about your experience with Python?",
+  "answer": "I have 3 years of experience with Python...",
+  "source": "retrieval",
+  "confidence": 0.9,
+  "response_time": 1.2,
+  "datetime": "2025-08-01T13:06:09.195582"
+}
+```
 
 ## 🤝 Contributing
 

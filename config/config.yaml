@@ -54,7 +54,7 @@ retrieval:
 # User Interface Settings
 ui:
   host: "localhost"
-  port: 5000
+  port: 8080  # Changed from 5000 to avoid conflict with macOS AirPlay
   debug: false
   tts_rate: 150
   tts_volume: 0.8
